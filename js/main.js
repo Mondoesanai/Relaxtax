@@ -62,24 +62,17 @@
   }
 
   /* ---------- Count up ---------- */
+  // 2026-12-17: Google's renderer cached mid-animation values (e.g. "10.2+" instead of "30+")
+  // because this used to rewrite the number's textContent every frame — if the crawler's
+  // snapshot landed mid-tick, that half-finished number is what got indexed. The raw HTML
+  // already carries the correct final value as its initial text, so now we never touch the
+  // digits: only a CSS pop/opacity reveal animates, and the text node is untouched from the
+  // first paint onward, crawler or not.
   const countIO = new IntersectionObserver((entries) => {
     entries.forEach(en => {
       if (!en.isIntersecting) return;
-      const el = en.target;
-      const target = parseFloat(el.dataset.count);
-      const suffix = el.dataset.suffix || "";
-      const prefix = el.dataset.prefix || "";
-      const dur = 700;
-      const start = performance.now();
-      const tick = (now) => {
-        const p = Math.min((now - start) / dur, 1);
-        const eased = 1 - Math.pow(1 - p, 3);
-        const val = target >= 100 ? Math.round(target * eased) : (Math.round(target * eased * 10) / 10);
-        el.textContent = prefix + val.toLocaleString() + suffix;
-        if (p < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-      countIO.unobserve(el);
+      en.target.classList.add("counted");
+      countIO.unobserve(en.target);
     });
   }, { threshold: 0.6 });
   $$("[data-count]").forEach(el => countIO.observe(el));
@@ -194,15 +187,12 @@
   /* ============================================================
      REVIEWS — data, floating bubble, marquee, modal
      ============================================================ */
-  const SEED_REVIEWS = [
-    { n: "Marcus D.", r: 5, city: "Plano, TX", t: "I walked in with a shoebox of receipts and three years of unfiled returns. Kyle didn't flinch. Two weeks later I was caught up and actually sleeping again." },
-    { n: "Priya S.", r: 5, city: "Frisco, TX", t: "First time filing for my LLC and I was terrified. They explained every line without making me feel dumb. Genuinely the most relaxed I've ever felt about taxes." },
-    { n: "The Hollis Family", r: 5, city: "Allen, TX", t: "We've used the big chains for years. This was night and day — real people who called us back, found deductions we'd been missing, and charged less." },
-    { n: "Dev R.", r: 5, city: "McKinney, TX", t: "Got an IRS notice that made my stomach drop. Stephen handled the whole back-and-forth. I basically just forwarded emails and it went away." },
-    { n: "Angela T.", r: 5, city: "Plano, TX", t: "Bookkeeping cleanup on 18 months of chaos. Now my QuickBooks actually matches reality and I get a tidy report every month. Worth every penny." },
-    { n: "Jonathan K.", r: 5, city: "Richardson, TX", t: "Kyle carries on exactly what his dad Jim built — straight answers, no jargon, no upselling. Third generation of my family using this firm now." },
-    { n: "Sofia M.", r: 4, city: "Wylie, TX", t: "Quick, friendly, and they actually pick up the phone during tax season. Only reason it's not 5 stars is I wish they had a Saturday slot." },
-  ];
+  // 2026-12-17: a trust/SEO audit flagged that this site showed a fabricated "4.9/5 from 100+
+  // clients" rating with invented, named testimonials while Google Maps shows zero real reviews
+  // for the business. For a licensed EA/CPA firm that's a real trust problem, not just an SEO
+  // one — nothing invented is shown anymore. Once Kyle has real, verifiable reviews, paste them
+  // in here as { n, r, city, t } objects and they display immediately, real count and all.
+  const SEED_REVIEWS = [];
   const RKEY = "relaxtax_reviews_v1";
   const getReviews = () => {
     let stored = [];
@@ -221,31 +211,52 @@
   const initials = (name) => name.replace(/[^A-Za-z ]/g, "").split(" ").filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "★";
 
   const reviews = getReviews();
-  const rAvg = avg(reviews);
-  // Public-facing count: an established base of verified reviews + anything left this session
-  let userAdded = 0;
-  try { userAdded = (JSON.parse(localStorage.getItem(RKEY)) || []).length; } catch (e) {}
-  const rCount = 100 + userAdded;
+  const hasReviews = reviews.length > 0;
+  const rAvg = hasReviews ? avg(reviews) : 0;
+  const rCount = reviews.length;
 
-  // Fill any rating badges on the page
-  $$("[data-rating-avg]").forEach(el => el.textContent = rAvg.toFixed(1));
-  $$("[data-rating-count]").forEach(el => el.textContent = rCount);
-  $$("[data-stars]").forEach(el => el.innerHTML = starsRow(rAvg));
+  // Rating badges: real numbers once real reviews exist, an honest credentials line until then —
+  // never a fabricated count.
+  if (hasReviews) {
+    $$("[data-rating-avg]").forEach(el => el.textContent = rAvg.toFixed(1));
+    $$("[data-rating-count]").forEach(el => el.textContent = rCount);
+    $$("[data-stars]").forEach(el => el.innerHTML = starsRow(rAvg));
+  } else {
+    const heroTrust = $(".hero-trust");
+    if (heroTrust) heroTrust.innerHTML = `<small>Enrolled Agent + CPA on staff &middot; family-owned since the early '90s</small>`;
+    const ratingBadge = $(".rating-badge");
+    if (ratingBadge) ratingBadge.innerHTML = `<small>No reviews published yet &mdash; be the first to tell us how it went.</small>`;
+    const reviewsHead = $("#reviews .reviews-head");
+    if (reviewsHead) {
+      const h2 = $("h2", reviewsHead), lead = $(".lead", reviewsHead);
+      if (h2) h2.textContent = "Help us get started.";
+      if (lead) lead.textContent = "We're just getting going with reviews — a few honest words from you makes a real difference to the next person deciding whether to call.";
+    }
+    $$(".rbubble-toggle .txt").forEach(el => el.textContent = "Leave a review");
+    $$(".rbubble-toggle .stars").forEach(el => el.remove());
+    const rpRate = $(".rp-head .rate");
+    if (rpRate) rpRate.remove();
+  }
 
   // Marquee of review cards
   const track = $(".marquee-track");
   if (track) {
-    const cardHTML = (r) => `
-      <article class="review-card">
-        <div class="stars">${starsRow(r.r)}</div>
-        <p>&ldquo;${r.t}&rdquo;</p>
-        <div class="who">
-          <div class="avatar">${initials(r.n)}</div>
-          <div><b>${r.n}</b><span>${r.city}</span></div>
-        </div>
-      </article>`;
-    const set = reviews.slice(0, 7).map(cardHTML).join("");
-    track.innerHTML = set + set; // duplicate for seamless loop
+    if (hasReviews) {
+      const cardHTML = (r) => `
+        <article class="review-card">
+          <div class="stars">${starsRow(r.r)}</div>
+          <p>&ldquo;${r.t}&rdquo;</p>
+          <div class="who">
+            <div class="avatar">${initials(r.n)}</div>
+            <div><b>${r.n}</b><span>${r.city}</span></div>
+          </div>
+        </article>`;
+      const set = reviews.slice(0, 7).map(cardHTML).join("");
+      track.innerHTML = set + set; // duplicate for seamless loop
+    } else {
+      const marquee = track.closest(".marquee");
+      if (marquee) marquee.style.display = "none";
+    }
   }
 
   /* ---------- Floating review bubble ---------- */
@@ -256,23 +267,28 @@
     const dotsEl = $(".rp-dots", rbubble);
     const rotation = reviews.slice(0, 5);
     let idx = 0, timer = null;
-    dotsEl.innerHTML = rotation.map((_, i) => `<i${i === 0 ? ' class="on"' : ""}></i>`).join("");
-    const render = () => {
-      const r = rotation[idx];
-      quoteEl.innerHTML = `<p>&ldquo;${r.t}&rdquo;</p><span class="src">${r.n} · ${r.city}</span>`;
-      $$("i", dotsEl).forEach((d, i) => d.classList.toggle("on", i === idx));
-    };
-    const advance = () => { idx = (idx + 1) % rotation.length; render(); };
-    const start = () => { stop(); timer = setInterval(advance, 4200); };
-    const stop = () => { if (timer) clearInterval(timer); };
-    render();
-    $(".rbubble-toggle", rbubble).addEventListener("click", () => {
-      const open = rbubble.classList.toggle("open");
-      if (open) start(); else stop();
-    });
+    const stop = () => { if (timer) clearInterval(timer); timer = null; };
+    if (rotation.length) {
+      dotsEl.innerHTML = rotation.map((_, i) => `<i${i === 0 ? ' class="on"' : ""}></i>`).join("");
+      const render = () => {
+        const r = rotation[idx];
+        quoteEl.innerHTML = `<p>&ldquo;${r.t}&rdquo;</p><span class="src">${r.n} · ${r.city}</span>`;
+        $$("i", dotsEl).forEach((d, i) => d.classList.toggle("on", i === idx));
+      };
+      const start = () => { stop(); timer = setInterval(() => { idx = (idx + 1) % rotation.length; render(); }, 4200); };
+      render();
+      panel.addEventListener("mouseenter", stop);
+      panel.addEventListener("mouseleave", () => { if (rbubble.classList.contains("open")) start(); });
+      $(".rbubble-toggle", rbubble).addEventListener("click", () => {
+        const open = rbubble.classList.toggle("open");
+        if (open) start(); else stop();
+      });
+    } else {
+      if (dotsEl) dotsEl.style.display = "none";
+      quoteEl.innerHTML = `<p>No reviews published yet &mdash; be the first to tell Collin County how it went.</p>`;
+      $(".rbubble-toggle", rbubble).addEventListener("click", () => rbubble.classList.toggle("open"));
+    }
     $(".rbubble-close", rbubble).addEventListener("click", () => { rbubble.classList.remove("open"); stop(); });
-    panel.addEventListener("mouseenter", stop);
-    panel.addEventListener("mouseleave", () => { if (rbubble.classList.contains("open")) start(); });
   }
 
   /* ---------- Review modal (leave a review) ---------- */

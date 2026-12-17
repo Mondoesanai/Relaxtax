@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://relaxtax.vercel.app/sitemap.xml
+Sitemap: https://www.relaxtaxes.com/sitemap.xml

@@ -381,6 +381,10 @@ p{ margin:0 0 1.1em; }
 .stat{ text-align:center; }
 .stat .num{ font-family:var(--font-display); font-weight:600; font-size:clamp(2.4rem,5vw,3.4rem); color:var(--teal); line-height:1; letter-spacing:-.03em; }
 .bg-teal .stat .num{ color:var(--sun); }
+/* crawler-safe reveal: the digits never change, only this transform/opacity pop does */
+.num[data-count]{ opacity:0; transform:translateY(10px) scale(.92); transition:opacity .5s var(--ease), transform .5s var(--ease); }
+.num[data-count].counted{ opacity:1; transform:none; }
+@media (prefers-reduced-motion: reduce){ .num[data-count]{ opacity:1; transform:none; transition:none; } }
 .stat .lbl{ margin-top:.5rem; font-size:.9rem; color:var(--ink-soft); }
 .bg-teal .stat .lbl{ color:#bfe0dd; }
 
@@ -404,6 +408,7 @@ p{ margin:0 0 1.1em; }
 .proof .pi{ flex-shrink:0; width:38px; height:38px; border-radius:11px; background:var(--aqua-100); color:var(--teal); display:grid; place-items:center; }
 .proof .pi svg{ width:19px; height:19px; }
 @media (max-width:520px){ .proof{ grid-template-columns:1fr; } }
+@media (min-width:780px){ .proof.proof-3{ grid-template-columns:1fr 1fr 1fr; } }
 
 /* ---------- Services explorer (tabs + accordion) ---------- */
 .svc-toggle{
